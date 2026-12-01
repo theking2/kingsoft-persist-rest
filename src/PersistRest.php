@@ -13,10 +13,17 @@ use Kingsoft\PersistRest\PersistRequest;
  */
 readonly class PersistRest extends Rest
 {
+  /**
+   * @param PersistRequest $request
+   * @param \Psr\Log\LoggerInterface $logger
+   * @param ?int $controlMaxAge preflight cache time in seconds, null to omit Access-Control-Max-Age
+   * @param bool $hateoasLinks include the HATEOAS links (single, prev-page, next-page) in list responses
+   */
   public function __construct(
     PersistRequest $request,
     \Psr\Log\LoggerInterface $logger = new \Psr\Log\NullLogger,
-    ?int $controlMaxAge = 86400
+    ?int $controlMaxAge = 86400,
+    protected bool $hateoasLinks = true
   ) {
     parent::__construct( $request, $logger, $controlMaxAge );
   }
@@ -210,16 +217,18 @@ readonly class PersistRest extends Rest
       'first'     => $first,
       'last'      => $last,
       'count'     => $count,
-      'links'     => self::pageLinks(
+    ];
+    if( $this->hateoasLinks ) {
+      $payload['links'] = self::pageLinks(
         $this->getBaseUrl(),
         $this->request->resource,
         $this->request->offset,
         $pageSize,
         $partial,
         parse_url( $_SERVER[ 'REQUEST_URI' ] ?? '', PHP_URL_QUERY ) ?: null
-      ),
-      'resources' => $records
-    ];
+      );
+    }
+    $payload['resources'] = $records;
     // same ETag as Response::sendPayload() sends for this payload
     $this->request->checkPreconditions( sha1( serialize( $payload ) ) );
     Response::sendPayload( $payload ); //exits
