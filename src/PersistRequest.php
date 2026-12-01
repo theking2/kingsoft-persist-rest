@@ -1,7 +1,7 @@
 <?php declare(strict_types=1);
 namespace Kingsoft\PersistRest;
 
-use Kingsoft\Http\Request;
+use Kingsoft\Http\{Request, RequestMethod, Response, StatusCode};
 
 readonly class PersistRequest extends Request
 {
@@ -17,23 +17,131 @@ readonly class PersistRequest extends Request
     return SETTINGS[ 'api' ][ 'namespace' ];
   }
 
+  /**
+   * Allowed methods per resource, already intersected with the global list.
+   * @var array<string, string[]>
+   */
+  protected array $resourceMethods;
+
+  /**
+   * @param array $allowedEndpoints Either a list of resource names (all use the global methods)
+   *   or a map of resource name => methods, e.g. [ 'Board' => 'GET', 'BoardScore' => 'GET,POST' ].
+   *   Methods may be a comma separated string or an array; null falls back to the global list.
+   *   Both forms can be mixed. OPTIONS is always added when it is allowed globally (CORS preflight).
+   * @param string $allowedMethods Global methods (comma separated), the upper bound for every resource
+   * @throws \InvalidArgumentException on a malformed endpoint entry or an unknown method name
+   */
   public function __construct(
     array $allowedEndpoints,
     string $allowedMethods = 'GET,POST,PUT,DELETE,PATCH,OPTIONS',
     string $allowedOrigin = '*',
     int $skipParts = 0
   ) {
+    $globalMethods   = self::parseMethodList( $allowedMethods );
+    $endpoints       = [];
+    $resourceMethods = [];
+    foreach( $allowedEndpoints as $key => $value ) {
+      if( is_int( $key ) ) {
+        // list form: 'Resource'
+        if( !is_string( $value ) || $value === '' ) {
+          throw new \InvalidArgumentException( "Invalid endpoint entry at index $key, expected a resource name" );
+        }
+        $endpoints[]               = $value;
+        $resourceMethods[ $value ] = $globalMethods;
+        continue;
+      }
+      // map form: 'Resource' => 'GET,POST'
+      $methods = $value === null
+        ? $globalMethods
+        : array_values( array_intersect( self::parseMethodList( $value ), $globalMethods ) );
+      if( in_array( RequestMethod::Options->value, $globalMethods, true )
+        && !in_array( RequestMethod::Options->value, $methods, true ) ) {
+        $methods[] = RequestMethod::Options->value;
+      }
+      $endpoints[]             = $key;
+      $resourceMethods[ $key ] = $methods;
+    }
+    $this->resourceMethods = $resourceMethods;
+
     parent::__construct(
-      $allowedEndpoints,
-      $allowedMethods,
+      $endpoints,
+      implode( ',', $globalMethods ),
       $allowedOrigin,
       $skipParts
     );
   }
+
+  /**
+   * Normalize a method list (comma separated string or array) to unique upper case method names
+   * @return string[]
+   * @throws \InvalidArgumentException on an unknown method
+   */
+  private static function parseMethodList( string|array $methods ): array
+  {
+    if( is_string( $methods ) ) {
+      $methods = explode( ',', $methods );
+    }
+    $result = [];
+    foreach( $methods as $method ) {
+      $method = strtoupper( trim( (string) $method ) );
+      if( $method === '' ) {
+        continue;
+      }
+      if( RequestMethod::tryFrom( $method ) === null ) {
+        throw new \InvalidArgumentException( "Unknown HTTP method '$method'" );
+      }
+      $result[ $method ] = $method;
+    }
+    return array_values( $result );
+  }
+
+  /**
+   * The methods allowed for a resource, or null if the resource is not an allowed endpoint
+   * @return string[]|null
+   */
+  public function getResourceMethods( string $resource ): ?array
+  {
+    return $this->resourceMethods[ $resource ] ?? null;
+  }
+
+  /**
+   * Check if a method is allowed for a resource
+   */
+  public function isMethodAllowedForResource( string $resource, string|RequestMethod $method ): bool
+  {
+    $method = $method instanceof RequestMethod ? $method->value : strtoupper( $method );
+    return in_array( $method, $this->resourceMethods[ $resource ] ?? [], true );
+  }
+
+  /**
+   * Send 405 with an Allow header for the current resource and stop
+   */
+  protected function sendMethodNotAllowed( array $methods ): never
+  {
+    $this->logger->notice(
+      'Method not allowed for resource',
+      [ 'resource' => $this->resource, 'method' => $this->method->value, 'allowed' => $methods ]
+    );
+    header( 'Allow: ' . implode( ', ', $methods ) );
+    Response::sendStatusCode( StatusCode::MethodNotAllowed );
+    Response::sendMessage(
+      StatusCode::toString( StatusCode::MethodNotAllowed ),
+      StatusCode::MethodNotAllowed,
+      "Method {$this->method->value} not allowed for resource '{$this->resource}'"
+    );
+    exit;
+  }
+
   protected function isResourceValid(): bool
   {
     if( !parent::isResourceValid() ) {
       return false;
+    }
+    // per resource methods, checked before the resource class is instantiated
+    $methods = $this->getResourceMethods( $this->resource ) ?? [];
+    header( 'Access-Control-Allow-Methods: ' . implode( ',', $methods ) );
+    if( !$this->isMethodAllowedForResource( $this->resource, $this->method ) ) {
+      $this->sendMethodNotAllowed( $methods );
     }
     // test the resource
     try {
@@ -41,9 +149,8 @@ readonly class PersistRequest extends Request
       $this->resourceClass         = new \ReflectionClass(
         $fullyQualifiedResourceClass
       );
-      $resourceInstance            = $this->resourceClass->newInstance();
-      
-      // Validate that the resource has a valid primary key
+      // Validate the primary key before instantiating: Base::__construct()
+      // uses it as a property name and fails with an unrelated error when empty
       if( $this->resourceClass->hasMethod( 'getPrimaryKey' ) ) {
         $primaryKey = $this->resourceClass->getMethod( 'getPrimaryKey' )->invoke( null );
         if( empty( $primaryKey ) || !is_string( $primaryKey ) || trim( $primaryKey ) === '' ) {
@@ -57,7 +164,8 @@ readonly class PersistRequest extends Request
           );
         }
       }
-      
+
+      $resourceInstance = $this->resourceClass->newInstance();
       unset( $resourceInstance );
       $this->logger->debug( 'Instantiated resourceObject successful', [ 'resource' => $fullyQualifiedResourceClass ] );
 
