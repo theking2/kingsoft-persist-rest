@@ -24,19 +24,31 @@ readonly class PersistRequest extends Request
   protected array $resourceMethods;
 
   /**
+   * Custom endpoint handlers, resource name => EndpointHandler class
+   * @var array<string, class-string<EndpointHandler>>
+   */
+  protected array $handlers;
+
+  /**
    * @param array $allowedEndpoints Either a list of resource names (all use the global methods)
    *   or a map of resource name => methods, e.g. [ 'Board' => 'GET', 'BoardScore' => 'GET,POST' ].
    *   Methods may be a comma separated string or an array; null falls back to the global list.
    *   Both forms can be mixed. OPTIONS is always added when it is allowed globally (CORS preflight).
    * @param string|string[] $allowedMethods Global methods, comma separated or an array
    *   (e.g. 'GET,POST' or [ 'GET', 'POST' ]), the upper bound for every resource
-   * @throws \InvalidArgumentException on a malformed endpoint entry or an unknown method name
+   * @param string $allowedOrigin Allowed origin
+   * @param int $skipParts Number of path parts to skip
+   * @param array<string, class-string<EndpointHandler>> $handlers Custom handlers, resource name => class.
+   *   A handler endpoint does not need to be listed in $allowedEndpoints (it then uses the global methods)
+   *   and needs no persist class. Its methods are limited to those the handler implements, plus OPTIONS.
+   * @throws \InvalidArgumentException on a malformed endpoint entry, an unknown method name or an invalid handler
    */
   public function __construct(
     array $allowedEndpoints,
     string|array $allowedMethods = 'GET,POST,PUT,DELETE,PATCH,OPTIONS',
     string $allowedOrigin = '*',
-    int $skipParts = 0
+    int $skipParts = 0,
+    array $handlers = []
   ) {
     $globalMethods   = self::parseMethodList( $allowedMethods );
     $endpoints       = [];
@@ -62,6 +74,26 @@ readonly class PersistRequest extends Request
       $endpoints[]             = $key;
       $resourceMethods[ $key ] = $methods;
     }
+
+    // custom handlers: limit the methods to the ones the handler implements
+    foreach( $handlers as $resource => $class ) {
+      if( !is_string( $resource ) || $resource === '' ) {
+        throw new \InvalidArgumentException( "Invalid handler entry, expected resource name => handler class" );
+      }
+      if( !is_string( $class ) || !is_subclass_of( $class, EndpointHandler::class ) ) {
+        throw new \InvalidArgumentException( "Handler for '$resource' must be a subclass of " . EndpointHandler::class );
+      }
+      if( !in_array( $resource, $endpoints, true ) ) {
+        $endpoints[]                  = $resource;
+        $resourceMethods[ $resource ] = $globalMethods;
+      }
+      $implemented = EndpointHandler::implementedMethods( $class );
+      $resourceMethods[ $resource ] = array_values( array_filter(
+        $resourceMethods[ $resource ],
+        fn( $method ) => $method === RequestMethod::Options->value || in_array( $method, $implemented, true )
+      ) );
+    }
+    $this->handlers        = $handlers;
     $this->resourceMethods = $resourceMethods;
 
     parent::__construct(
@@ -106,6 +138,15 @@ readonly class PersistRequest extends Request
   }
 
   /**
+   * The custom handler class for a resource, or null if it uses the default handling
+   * @return class-string<EndpointHandler>|null
+   */
+  public function getHandlerClass( string $resource ): ?string
+  {
+    return $this->handlers[ $resource ] ?? null;
+  }
+
+  /**
    * Check if a method is allowed for a resource
    */
   public function isMethodAllowedForResource( string $resource, string|RequestMethod $method ): bool
@@ -144,9 +185,14 @@ readonly class PersistRequest extends Request
     if( !$this->isMethodAllowedForResource( $this->resource, $this->method ) ) {
       $this->sendMethodNotAllowed( $methods );
     }
+    $fullyQualifiedResourceClass = '\\' . $this->getNamespace() . '\\' . $this->resource;
+    // a handler endpoint needs no persist class
+    if( $this->getHandlerClass( $this->resource ) !== null && !class_exists( $fullyQualifiedResourceClass ) ) {
+      $this->logger->debug( 'Handler endpoint without persist class', [ 'resource' => $this->resource ] );
+      return true;
+    }
     // test the resource
     try {
-      $fullyQualifiedResourceClass = '\\' . $this->getNamespace() . '\\' . $this->resource;
       $this->resourceClass         = new \ReflectionClass(
         $fullyQualifiedResourceClass
       );

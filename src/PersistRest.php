@@ -28,6 +28,37 @@ readonly class PersistRest extends Rest
     parent::__construct( $request, $logger, $controlMaxAge );
   }
 
+  // #MARK: Dispatch
+  /**
+   * Handle the request: a custom EndpointHandler registered for the resource
+   * gets every method except OPTIONS, other resources use the methods below.
+   */
+  public function handleRequest(): void
+  {
+    try {
+      if( $this->request->handleRequest() ) {
+        $method  = strtolower( $this->request->method->value );
+        $handler = $method === 'options' ? null : $this->request->getHandlerClass( $this->request->resource );
+        if( $handler !== null ) {
+          $this->logger->debug( 'Custom handler', [ 'resource' => $this->request->resource, 'handler' => $handler, 'method' => $method ] );
+          ( new $handler( $this ) )->{$method}();
+          return;
+        }
+        $this->{$method}();
+      }
+
+    } catch ( \InvalidArgumentException $e ) {
+      Response::sendStatusCode( StatusCode::BadRequest );
+      Response::sendContentType( ContentType::Json );
+      exit( $this->createExceptionBody( $e ) );
+
+    } catch ( \Exception $e ) {
+      Response::sendStatusCode( StatusCode::InternalServerError );
+      Response::sendContentType( ContentType::Json );
+      exit( $this->createExceptionBody( $e ) );
+    }
+  }
+
   // #MARK: Exceptions
   /**
    * Create a JSON string from an exception
@@ -39,7 +70,7 @@ readonly class PersistRest extends Rest
   {
     $this->logger->error( "Exception in PersistRest", ['exception' => $e->__toString()] );
     // don't reveal internal errors
-    if( $e instanceof Kingsoft\DB\DatabaseException ) {
+    if( $e instanceof \Kingsoft\DB\DatabaseException ) {
       return json_encode( [
         'result'  => 'error',
         'code'    => $e->getCode(),
