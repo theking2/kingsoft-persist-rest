@@ -149,9 +149,8 @@ readonly class PersistRequest extends Request
       $this->resourceClass         = new \ReflectionClass(
         $fullyQualifiedResourceClass
       );
-      $resourceInstance            = $this->resourceClass->newInstance();
-      
-      // Validate that the resource has a valid primary key
+      // Validate the primary key before instantiating: Base::__construct()
+      // uses it as a property name and fails with an unrelated error when empty
       if( $this->resourceClass->hasMethod( 'getPrimaryKey' ) ) {
         $primaryKey = $this->resourceClass->getMethod( 'getPrimaryKey' )->invoke( null );
         if( empty( $primaryKey ) || !is_string( $primaryKey ) || trim( $primaryKey ) === '' ) {
@@ -165,7 +164,8 @@ readonly class PersistRequest extends Request
           );
         }
       }
-      
+
+      $resourceInstance = $this->resourceClass->newInstance();
       unset( $resourceInstance );
       $this->logger->debug( 'Instantiated resourceObject successful', [ 'resource' => $fullyQualifiedResourceClass ] );
 

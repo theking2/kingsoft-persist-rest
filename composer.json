@@ -8,6 +8,11 @@
             "Kingsoft\\PersistRest\\": "src/"
         }
     },
+    "autoload-dev": {
+        "psr-4": {
+            "TestSpace\\": "tests/fixtures/"
+        }
+    },
     "authors": [
         {
             "name": "theking2",
