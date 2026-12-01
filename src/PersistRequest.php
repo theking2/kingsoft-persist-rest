@@ -28,12 +28,13 @@ readonly class PersistRequest extends Request
    *   or a map of resource name => methods, e.g. [ 'Board' => 'GET', 'BoardScore' => 'GET,POST' ].
    *   Methods may be a comma separated string or an array; null falls back to the global list.
    *   Both forms can be mixed. OPTIONS is always added when it is allowed globally (CORS preflight).
-   * @param string $allowedMethods Global methods (comma separated), the upper bound for every resource
+   * @param string|string[] $allowedMethods Global methods, comma separated or an array
+   *   (e.g. 'GET,POST' or [ 'GET', 'POST' ]), the upper bound for every resource
    * @throws \InvalidArgumentException on a malformed endpoint entry or an unknown method name
    */
   public function __construct(
     array $allowedEndpoints,
-    string $allowedMethods = 'GET,POST,PUT,DELETE,PATCH,OPTIONS',
+    string|array $allowedMethods = 'GET,POST,PUT,DELETE,PATCH,OPTIONS',
     string $allowedOrigin = '*',
     int $skipParts = 0
   ) {
