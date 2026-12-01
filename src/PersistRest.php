@@ -202,57 +202,77 @@ readonly class PersistRest extends Rest
       $last  = null;
     }
     
-    // Get the maxresults setting for pagination
-    $maxResults = SETTINGS[ 'api' ][ 'maxresults' ] ?? 10;
-    
-    // Build query string for pagination links
-    $queryArray = [];
-    if( $this->request->query !== null && is_array( $this->request->query ) ) {
-      foreach( $this->request->query as $field => $constraint ) {
-        $queryArray[] = $field . '=' . substr( $constraint, 1 );
-      }
-    }
-    $this->logger->debug( 'Query', ['queryArray' => $queryArray] );
+    // Page size: the requested limit, otherwise the maxresults setting
+    $pageSize = $this->request->limit > 0 ? $this->request->limit : ( SETTINGS[ 'api' ][ 'maxresults' ] ?? 10 );
 
-    $query = implode( '&', $queryArray );
-    if( $query ) {
-      $query = "?$query";
-    }
-    
-    // Calculate pagination using actual start offset and maxresults
-    $nextPageOffset = $this->request->offset + $maxResults;
-    $prevPageOffset = max( 0, $this->request->offset - $maxResults );
-    
-    // Get the base URL with protocol, host, and port
-    $baseUrl = $this->getBaseUrl();
-    
     $payload = [
       'partial'   => $partial,
       'first'     => $first,
       'last'      => $last,
       'count'     => $count,
-      'links'     => [
-        [
-          'name'   => 'single',
-          'href'   => $baseUrl . '/' . $this->request->resource . '/${id}',
-          'method' => 'GET'
-        ],
-        [
-          'name'   => 'prev-page',
-          'href'   => $baseUrl . '/' . $this->request->resource . "[{$prevPageOffset},{$maxResults}]" . $query,
-          'method' => 'GET'
-        ],
-        [
-          'name'   => 'next-page',
-          'href'   => $baseUrl . '/' . $this->request->resource . "[{$nextPageOffset},{$maxResults}]" . $query,
-          'method' => 'GET'
-        ]
-      ],
+      'links'     => self::pageLinks(
+        $this->getBaseUrl(),
+        $this->request->resource,
+        $this->request->offset,
+        $pageSize,
+        $partial,
+        parse_url( $_SERVER[ 'REQUEST_URI' ] ?? '', PHP_URL_QUERY ) ?: null
+      ),
       'resources' => $records
     ];
     // same ETag as Response::sendPayload() sends for this payload
     $this->request->checkPreconditions( sha1( serialize( $payload ) ) );
     Response::sendPayload( $payload ); //exits
+  }
+
+  /**
+   * HATEOAS links for a list response
+   *
+   * The filter is copied from the request as sent, so operators such as
+   * name=>5 or name=!x survive. prev-page is only given when there are
+   * records before this page, next-page only when there are more after it.
+   *
+   * @param string  $baseUrl  protocol, host and port
+   * @param string  $resource resource name
+   * @param int     $offset   offset of this page
+   * @param int     $pageSize number of records per page
+   * @param bool    $partial  true if more records follow this page
+   * @param ?string $query    raw query string of the request, without '?'
+   * @return array[] list of ['name', 'href', 'method']
+   */
+  public static function pageLinks(
+    string $baseUrl,
+    string $resource,
+    int $offset,
+    int $pageSize,
+    bool $partial,
+    ?string $query
+  ): array {
+    $query = ( $query !== null && $query !== '' ) ? "?$query" : '';
+    $page  = fn( int $pageOffset ) => "$baseUrl/$resource" . "[{$pageOffset},{$pageSize}]" . $query;
+
+    $links = [
+      [
+        'name'   => 'single',
+        'href'   => "$baseUrl/$resource/" . '${id}',
+        'method' => 'GET'
+      ]
+    ];
+    if( $offset > 0 ) {
+      $links[] = [
+        'name'   => 'prev-page',
+        'href'   => $page( max( 0, $offset - $pageSize ) ),
+        'method' => 'GET'
+      ];
+    }
+    if( $partial ) {
+      $links[] = [
+        'name'   => 'next-page',
+        'href'   => $page( $offset + $pageSize ),
+        'method' => 'GET'
+      ];
+    }
+    return $links;
   }
 
   /**
