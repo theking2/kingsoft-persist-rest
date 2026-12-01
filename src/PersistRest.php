@@ -16,7 +16,7 @@ readonly class PersistRest extends Rest
   public function __construct(
     PersistRequest $request,
     \Psr\Log\LoggerInterface $logger = new \Psr\Log\NullLogger,
-    int $controlMaxAge = 86400
+    ?int $controlMaxAge = 86400
   ) {
     parent::__construct( $request, $logger, $controlMaxAge );
   }
@@ -439,8 +439,8 @@ readonly class PersistRest extends Rest
   {
     $this->logger->info( "Handle OPTION" );
     header( 'Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Origen, Access-Control-Request-Method, Origin' );
-    if( isset( $this->controlMaxAge ) )
-      header( 'Access-Control-Max-Age: ' . $this->controlMaxAge );
+    if( null !== $maxAge = $this->getMaxAge() )
+      header( 'Access-Control-Max-Age: ' . $maxAge );
     Response::sendStatusCode( StatusCode::NoContent );
     exit;
   }
