@@ -65,6 +65,22 @@ class ResourceMethodsTest extends TestCase
         $this->assertSame( [ 'GET', 'POST', 'OPTIONS' ], $request->getResourceMethods( 'Other' ) );
     }
 
+    public function testGlobalMethodsAsArray(): void
+    {
+        $fromString = new PersistRequest( [ 'Board', 'LastScores' => 'GET' ], 'GET,POST,OPTIONS' );
+        $fromArray  = new PersistRequest( [ 'Board', 'LastScores' => 'GET' ], [ 'get', ' POST ', 'Options' ] );
+
+        $this->assertSame( [ 'GET', 'POST', 'OPTIONS' ], $fromArray->getAllowedMethods() );
+        $this->assertSame( $fromString->getResourceMethods( 'Board' ), $fromArray->getResourceMethods( 'Board' ) );
+        $this->assertSame( [ 'GET', 'OPTIONS' ], $fromArray->getResourceMethods( 'LastScores' ) );
+    }
+
+    public function testUnknownGlobalMethodInArrayThrows(): void
+    {
+        $this->expectException( \InvalidArgumentException::class );
+        new PersistRequest( [ 'Board' ], [ 'GET', 'FETCH' ] );
+    }
+
     public function testUnknownResourceHasNoMethods(): void
     {
         $request = new PersistRequest( [ 'Board' => 'GET' ], self::GLOBAL );

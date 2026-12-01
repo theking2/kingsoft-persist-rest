@@ -74,6 +74,27 @@ try {
 }
 ```
 
+## Allowed methods
+
+The second `PersistRequest` argument lists the methods the API allows, as a comma separated string or an array:
+
+```php
+new PersistRequest( ['Test'], 'OPTIONS,GET,POST' );
+new PersistRequest( ['Test'], ['OPTIONS', 'GET', 'POST'] );
+```
+
+Methods can also be limited per resource by passing a map instead of a list. The global methods are the upper bound, and `OPTIONS` is added to every resource when it is allowed globally:
+
+```php
+new PersistRequest( [
+  'Board',                           // all global methods
+  'BoardScore' => 'GET,POST',
+  'LastScores' => ['GET'],
+], ['OPTIONS', 'GET', 'POST', 'PUT', 'DELETE'] );
+```
+
+A method that is not allowed gets `405 Method Not Allowed` with an `Allow` header listing the methods that are.
+
 ## Discover
 
 To discover the tables (and views) in you database use this `discover.php` in order to create the class files for access. Make sure the DB connection is made in `config.php` and the `SETTINGS` global array constant is defined. The class `\Kingsoft\Db\Database` needs the following configuration:
