@@ -43,6 +43,15 @@ $api = new PersistRest( $request, LOG, null ); // no Access-Control-Max-Age head
 
 `$api->getMaxAge()` returns the configured value.
 
+## Conditional requests
+
+Responses carry an `ETag`. Clients can send it back to avoid downloading unchanged data or overwriting someone else's change:
+
+* `GET` / `HEAD` with `If-None-Match: <etag>` returns `304 Not Modified` when the record (or the list) has not changed.
+* `PUT`, `PATCH` and `DELETE` with `If-Match: <etag>` return `412 Precondition Failed` when the record changed since the client read it. `If-Match: *` only requires that the record exists.
+
+A missing record still returns `404 Not Found`, whatever the conditional headers say.
+
 [CORS](https://developer.mozilla.org/en-US/docs/Web/HTTP/CORS)
 
 ## Sample usage
