@@ -27,12 +27,21 @@ Results contain URIs for pagination and other navigation.
 
 ## Pre flight
 
-Pre-flight is handled by observing the OPTION method and returning the proper hints where the caching can be specified with the `[api][maxage]`setting:
+Pre-flight is handled by observing the OPTION method and returning the proper hints:
 
 * Access-Control-Allow-Headers: Content-Type
 * Access-Control-Allow-Origen
 * Access-Control-Request-Method
 * Origin
+
+The preflight response is cached for 86400 seconds (`Access-Control-Max-Age`) by default. Pass another number of seconds as the third `PersistRest` argument, or `null` to send no `Access-Control-Max-Age` header:
+
+```php
+$api = new PersistRest( $request, LOG, 600 );  // cache preflight for 10 minutes
+$api = new PersistRest( $request, LOG, null ); // no Access-Control-Max-Age header
+```
+
+`$api->getMaxAge()` returns the configured value.
 
 [CORS](https://developer.mozilla.org/en-US/docs/Web/HTTP/CORS)
 
