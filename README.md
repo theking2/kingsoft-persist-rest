@@ -25,6 +25,12 @@ GET results are stored in a `resources` object in the json response allongside l
 
 Results contain URIs for pagination and other navigation.
 
+List responses include a `links` array: `single` (template for one record), `prev-page` when records precede the page and `next-page` when more follow. To leave the links out, pass `false` as the fourth `PersistRest` argument; `partial`, `first`, `last` and `count` stay in the response:
+
+```php
+$api = new PersistRest( $request, LOG, 86400, false ); // no HATEOAS links
+```
+
 ## Pre flight
 
 Pre-flight is handled by observing the OPTION method and returning the proper hints:
