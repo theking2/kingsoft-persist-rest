@@ -101,6 +101,46 @@ new PersistRequest( [
 
 A method that is not allowed gets `405 Method Not Allowed` with an `Allow` header listing the methods that are.
 
+## Custom endpoint handlers
+
+An endpoint can be handled by its own class instead of the default table access. Extend `EndpointHandler`, implement any of `get()`, `post()`, `put()`, `patch()`, `delete()` and `head()`, and register the class as the fifth `PersistRequest` argument:
+
+```php
+use Kingsoft\Http\{Response, StatusCode};
+use Kingsoft\PersistRest\{EndpointHandler, PersistRequest, PersistRest};
+
+class StatsHandler extends EndpointHandler
+{
+  public function get(): void
+  {
+    $payload = [ 'players' => 42 ];
+    Response::sendStatusCode( StatusCode::OK );
+    Response::sendPayload( $payload );
+  }
+}
+
+class BoardScoreHandler extends EndpointHandler
+{
+  public function get(): void { $this->api->get(); }  // default behaviour
+  public function post(): void { /* validate, then save */ }
+}
+
+$request = new PersistRequest(
+  [ 'Board' ],
+  'OPTIONS,GET,POST',
+  '*',
+  0,
+  [ 'Stats' => StatsHandler::class, 'BoardScore' => BoardScoreHandler::class ]
+);
+$api = new PersistRest( $request, LOG );
+$api->handleRequest();
+```
+
+* A handler endpoint does not have to be listed in the allowed endpoints and needs no table class.
+* Only the methods the handler implements are allowed (within the configured methods). Others get `405` with an `Allow` header. `OPTIONS` is always handled by `PersistRest`.
+* `$this->api` is the `PersistRest` instance: `$this->api->request` holds the parsed request, `$this->api->logger` the logger, and `$this->api->get()` (or `post()`, `put()`, ...) runs the default behaviour for an endpoint that has a table class.
+* A handler method sends the response itself. An `InvalidArgumentException` gives `400`, any other exception `500`.
+
 ## Discover
 
 To discover the tables (and views) in you database use this `discover.php` in order to create the class files for access. Make sure the DB connection is made in `config.php` and the `SETTINGS` global array constant is defined. The class `\Kingsoft\Db\Database` needs the following configuration:
