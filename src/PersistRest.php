@@ -125,6 +125,7 @@ readonly class PersistRest extends Rest
   function doGetOne(): void
   {
     if( $resourceObject = $this->getResource() ) {
+      $this->request->checkPreconditions( $resourceObject->getStateHash() );
       Response::sendStatusCode( StatusCode::OK );
       $payload = $resourceObject->getArrayCopy();
       Response::sendPayload( $payload, [$resourceObject, "getStateHash"] );
@@ -249,6 +250,8 @@ readonly class PersistRest extends Rest
       ],
       'resources' => $records
     ];
+    // same ETag as Response::sendPayload() sends for this payload
+    $this->request->checkPreconditions( sha1( serialize( $payload ) ) );
     Response::sendPayload( $payload ); //exits
   }
 
@@ -329,6 +332,7 @@ readonly class PersistRest extends Rest
   {
     try {
       if( $resourceObject = $this->getResource() ) {
+        $this->request->checkPreconditions( $resourceObject->getStateHash() );
 
         $input = json_decode( file_get_contents( 'php://input' ), true );
         $resourceObject->setFromArray( $input );
@@ -380,6 +384,7 @@ readonly class PersistRest extends Rest
     try {
       /**@var \Kingsoft\Persist\Db\DBPersistTrait $resourceObject */
       if( $resourceObject = $this->getResource() ) {
+        $this->request->checkPreconditions( $resourceObject->getStateHash() );
         Response::sendStatusCode( StatusCode::OK );
 
         $this->logger->info( "Delete", ['resource' => $this->request->resource, 'id' => $resourceObject->getKeyValue()] );
@@ -410,10 +415,7 @@ readonly class PersistRest extends Rest
     try {
       if( $resourceObject = $this->getResource() ) {
         $null = null;
-        if( isset( $_SERVER[ 'HTTP_IF_NONE_MATCH' ] ) and $_SERVER[ 'HTTP_IF_NONE_MATCH' ] == $resourceObject->getStateHash() ) {
-          Response::sendStatusCode( StatusCode::NotModified );
-          Response::sendPayload( $null, [$resourceObject, "getStateHash"] );
-        }
+        $this->request->checkPreconditions( $resourceObject->getStateHash() );
         Response::sendStatusCode( StatusCode::NoContent );
         Response::sendPayload( $null, [$resourceObject, "getStateHash"] );
       }
