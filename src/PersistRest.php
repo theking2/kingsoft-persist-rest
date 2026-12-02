@@ -52,7 +52,8 @@ readonly class PersistRest extends Rest
       Response::sendContentType( ContentType::Json );
       exit( $this->createExceptionBody( $e ) );
 
-    } catch ( \Exception $e ) {
+    } catch ( \Throwable $e ) {
+      // \Throwable also catches PHP errors (TypeError, ...) so they never reach the client as a fatal error page
       Response::sendStatusCode( StatusCode::InternalServerError );
       Response::sendContentType( ContentType::Json );
       exit( $this->createExceptionBody( $e ) );
@@ -78,12 +79,55 @@ readonly class PersistRest extends Rest
         'message' => 'Internal error'
       ] );
     }
+    // PHP errors (TypeError, ...) carry file paths in their message
+    if( $e instanceof \Error ) {
+      return json_encode( [
+        'result'  => 'error',
+        'code'    => 0,
+        'type'    => 'Error',
+        'message' => 'Internal error'
+      ] );
+    }
     return json_encode( [
       'result'  => 'error',
       'code'    => $e->getCode(),
       'type'    => get_class( $e ),
       'message' => $e->getMessage(),
     ] );
+  }
+
+  // #MARK: Payload
+  /**
+   * Read the request body as a JSON object
+   *
+   * @return array the decoded object
+   * @throws \InvalidArgumentException when the body is missing, not valid JSON or not a JSON object
+   */
+  protected static function readJsonObject(): array
+  {
+    return self::decodeJsonObject( file_get_contents( 'php://input' ) );
+  }
+
+  /**
+   * Decode a request body that must be a JSON object
+   *
+   * @param string|false $body raw request body
+   * @return array the decoded object
+   * @throws \InvalidArgumentException when the body is missing, not valid JSON or not a JSON object
+   */
+  public static function decodeJsonObject( string|false $body ): array
+  {
+    if( $body === false || trim( $body ) === '' ) {
+      throw new \InvalidArgumentException( "Payload missing" );
+    }
+    $input = json_decode( $body, true );
+    if( json_last_error() !== JSON_ERROR_NONE ) {
+      throw new \InvalidArgumentException( "Payload is not valid JSON: " . json_last_error_msg() );
+    }
+    if( !is_array( $input ) || ( $input !== [] && array_is_list( $input ) ) ) {
+      throw new \InvalidArgumentException( "Payload must be a JSON object" );
+    }
+    return $input;
   }
 
   // #MARK: Resource handling
@@ -348,9 +392,7 @@ readonly class PersistRest extends Rest
   public function post(): void
   {
     try {
-      $input = json_decode( file_get_contents( 'php://input' ), true );
-      if( null === $input )
-        throw new \InvalidArgumentException( "Payload missing" );
+      $input = self::readJsonObject();
 
       $resourceObject = $this->request->getResourceMethod( "createFromArray" )->invoke( null, $input );
 
@@ -394,7 +436,7 @@ readonly class PersistRest extends Rest
       if( $resourceObject = $this->getResource() ) {
         $this->request->checkPreconditions( $resourceObject->getStateHash() );
 
-        $input = json_decode( file_get_contents( 'php://input' ), true );
+        $input = self::readJsonObject();
         $resourceObject->setFromArray( $input );
 
         $this->logger->info( "Put", ['resource' => $this->request->resource, 'id' => $resourceObject->getKeyValue(), 'payload' => $input] );
