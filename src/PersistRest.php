@@ -366,11 +366,9 @@ readonly class PersistRest extends Rest
    */
   private function dogetMany()
   {
-    $where = [];
-    foreach( $this->request->query as $key => $value ) {
-      $where[$key] = urldecode( $value );
-    }
-    $this->getResourceList( $this->request->getResourceMethod( "findall" )->invoke( null, $where, ) );
+    // values are already URL-decoded by kingsoft/http; decoding again would
+    // turn a like wildcard followed by hex digits (%ab) into a byte
+    $this->getResourceList( $this->request->getResourceMethod( "findall" )->invoke( null, $this->request->query ) );
   }
   /**
    * Get all records up to MAXROWS
