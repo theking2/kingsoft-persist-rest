@@ -9,13 +9,30 @@ other data is save. A table or view is accessible with, GET, POST, PUT, DELETE r
 * GET `https://example.com/resource` gets a list of all resources restricted by `maxresults` (R)
 * GET `https://example.com/resource[n,c]` gets a list of resource starting with position `n` and limited by `c`. The response will include links for pagination. (R)
 * GET `https://example.com/resource/<id>` get the record with `id` specified (R)
-* GET `https://example.com/resource?<key>=<value>` gets all the recources where attribute `key` = `value`. Combine mutliples with `&` (R)
-* GET `https://example.com/resource?<key>=!<value>` gets all the recources where attribute `key` != `value`. (R)
-* GET `https://example.com/resource?<key>=U<value1>,<value2>` gets all the recources where attribute `key`  IN  (`value1`, `value2`) other operators are avaiable. See \Kingsoft\Persist for those (R)
+* GET `https://example.com/resource?<key>=<value>` gets all the resources matching the filter, see [Filters](#filters). Combine multiple filters with `&` (R)
 * PUT `https://example.com/resource/<id>` will set new values specifed in the json payload (U)
 * DELETE `https://example.com/resource/<id>` deletes the resource with the `id` specified (D)
 
 So the facade creates a complete CRUD interface for all resources (tables, views) exposed. Tables and views can be discoverd using the "discover" feature from `\Kingsoft\Persist`. This will allow to have full access to tables and read access to views or even stored procedures if they produce a result set. 
+
+## Filters
+
+The first character of a filter value selects the operator. `key` must be a field of the resource, otherwise the request gets `400`.
+
+| Filter | Selects records where |
+|---|---|
+| `?name=bob` | `name` matches `bob` (SQL `LIKE`, so usually case-insensitive) |
+| `?name=bo*` | `name` starts with `bo`; `*` is a wildcard |
+| `?age==30` | `age` equals `30` |
+| `?age=!30` | `age` is not `30` |
+| `?age=<30` | `age` is smaller than `30` |
+| `?age=>30` | `age` is greater than `30` |
+| `?id=~1,2,3` | `id` is one of `1`, `2`, `3` (SQL `IN`) |
+| `?flags=^4` | `flags & 4` is not zero (bitwise and) |
+
+Bitwise and is written `^` because `&` separates filters in a URL; an encoded `%26` (`?flags=%264`) works too. Filters can be combined: `?age=>30&name=bo*`.
+
+The operators need kingsoft/http 3.11.0 or newer. With kingsoft/persist-db before 2.15.0, `<` and `>` are reversed.
 
 ## Results
 
